@@ -207,6 +207,15 @@ watchpoints use GDB software breakpoints.
 - `main` - CLI + GDB TCP server
 - `vendor/` - pinned upstream: libusb, `Commands.h`, flash-routine blobs, device XML
 
+## Known issues
+
+- **S12G EEPROM erase sector is hardcoded to 4 bytes.** `tools/gen_devices.zig` sets
+  `ee_sector = 4` for every GMMC (S12G, GA, VR) EEPROM block. The vendored XML gives
+  `sectorSize="4"` for all 11 of those entries, so the table is right today. TODO: read
+  `sectorSize` from the XML (default 4), as the PTxx branch does, so the table follows the
+  vendored device database. Verified on an MC9S12G96 only; G128, G192, G240, GA and VR are
+  not yet tested on silicon.
+
 ## License
 
 GPL-2.0-or-later. See [`LICENSE`](LICENSE) and

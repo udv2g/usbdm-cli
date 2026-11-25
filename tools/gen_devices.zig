@@ -714,9 +714,12 @@ fn processFile(
                         if (rangeStartEnd(e.attrs)) |w| {
                             ee_base = w.start;
                             ee_size = w.end - w.start + 1;
-                            // XML sectorSize on S12G D-flash = program phrase (4B), NOT erase sector.
-                            // True erase sector = 256B (MC9S12GRMV1; cmd 0x12 erases one).
-                            ee_sector = 0x100;
+                            // D-flash erase sector = 4 bytes: MC9S12GRMV1 §1.3.2 ("Erase sector size
+                            // 4 bytes") and the EEPROM glossary ("The EEPROM sector consists of 4
+                            // bytes"). The XML sectorSize="4" agrees. 256 is the sector COUNT of the
+                            // 1 KB EEPROM ("256 sectors of 4 bytes"), not a size. The program unit
+                            // is a word (alignment 2): "programs one to four words".
+                            ee_sector = 4;
                             ee_align = if (attr(eb.attrs, "alignment")) |x| parseNum(x) else 0;
                             have_ee = true;
                         }

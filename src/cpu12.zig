@@ -49,10 +49,10 @@ const G_CMD_ERASE_SECTOR: u8 = 0x0A; // Erase P-Flash Sector (512 bytes)
 const G_CMD_PROGRAM_D: u8 = 0x11; // Program D-Flash / EEPROM (1-4 data words, word-aligned)
 const G_CMD_ERASE_SECTOR_D: u8 = 0x12;
 // D-flash (EEPROM) global 0x000400..0x0013FF (4 KiB); routine routes any
-// FCCOB global < 0x008000 to D-flash. HW erase sector 256 B.
+// FCCOB global < 0x008000 to D-flash. HW erase sector 4 B (MC9S12GRMV1).
 const G_DFLASH_BASE: u32 = 0x000400;
 const G_DFLASH_SIZE: u32 = 0x1000;
-const G_DFLASH_SECTOR: u32 = 0x100;
+const G_DFLASH_SECTOR: u32 = 4;
 // PPAGE: standalone MMC reg (not in flash block); global = (PPAGE<<14)|(cpuAddr&0x3FFF)
 // for the 0x8000-0xBFFF window.
 const G_PPAGE_ADDR: u16 = 0x0015;
@@ -1598,6 +1598,37 @@ test "ftmrg D-flash: program (0x11) and erase-sector (0x12) via FCCOB" {
     try testing.expectEqual(@as(u8, 0xFF), cpu.dflash[3]);
     // P-flash untouched by D-flash commands.
     try testing.expectEqual(@as(u8, 0xFF), cpu.pflash[0x8000]);
+}
+
+fn dflashCmd(cpu: *Cpu, cmd: u8, addr: u16, w0: u16, w1: u16) void {
+    const base = cpu.ctrl_base;
+    cpu.write8Gmmc(@intCast(base + G_FCCOBIX), 0);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBHI), cmd);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBLO), 0x00);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBIX), 1);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBHI), @truncate(addr >> 8));
+    cpu.write8Gmmc(@intCast(base + G_FCCOBLO), @truncate(addr));
+    cpu.write8Gmmc(@intCast(base + G_FCCOBIX), 2);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBHI), @truncate(w0 >> 8));
+    cpu.write8Gmmc(@intCast(base + G_FCCOBLO), @truncate(w0));
+    cpu.write8Gmmc(@intCast(base + G_FCCOBIX), 3);
+    cpu.write8Gmmc(@intCast(base + G_FCCOBHI), @truncate(w1 >> 8));
+    cpu.write8Gmmc(@intCast(base + G_FCCOBLO), @truncate(w1));
+    cpu.write8Gmmc(@intCast(base + G_FSTAT), G_CCIF);
+}
+
+test "ftmrg D-flash: the erase sector is 4 bytes, so the neighbouring sector survives" {
+    var cpu = try Cpu.initGmmc(testing.allocator, 0x0100);
+    defer cpu.deinit();
+    dflashCmd(&cpu, G_CMD_PROGRAM_D, 0x0400, 0xABCD, 0x1234);
+    dflashCmd(&cpu, G_CMD_PROGRAM_D, 0x0404, 0x1F2E, 0x5566);
+    // Any address in the first 4-byte sector erases only 0x400..0x403.
+    dflashCmd(&cpu, G_CMD_ERASE_SECTOR_D, 0x0402, 0, 0);
+    try testing.expectEqual(@as(u8, 0xFF), cpu.dflash[0]);
+    try testing.expectEqual(@as(u8, 0xFF), cpu.dflash[3]);
+    try testing.expectEqual(@as(u8, 0x1F), cpu.dflash[4]);
+    try testing.expectEqual(@as(u8, 0x66), cpu.dflash[7]);
+    try testing.expect(cpu.fstat & G_ACCERR == 0);
 }
 
 test "ftmrg D-flash: a bare high FCCOBIX before a program launch doesn't read ccob OOB" {

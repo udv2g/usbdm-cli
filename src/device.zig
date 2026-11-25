@@ -137,7 +137,7 @@ test "generated HCS08 table: geometry and routine-blob selection" {
     try std.testing.expectEqual(Hcs12Routine.gmmc_ftmrg, g240.hcs12_routine);
     try std.testing.expectEqual(@as(u32, 8), g240.write_align);
     try std.testing.expectEqual(@as(u32, 0x1400), g240.ram_start);
-    try std.testing.expectEqual(@as(u32, 0x100), g240.eeprom.?.sector); // erase sector, not the XML phrase size
+    try std.testing.expectEqual(@as(u32, 4), g240.eeprom.?.sector); // 4-byte D-flash erase sector (MC9S12GRMV1)
     // S12XE: XMMC/XFTMRK, FTM at 0x0100, PPAGE-banked C0..FF from pages="1024K".
     const xep = lookup("mc9s12xep100-family").?;
     try std.testing.expectEqual(Hcs12Routine.xmmc_xftmrk, xep.hcs12_routine);
