@@ -280,6 +280,22 @@ pub const Session = struct {
     /// f_CMD_*_READ_MEM: [2] = size/space, [3] = count, [4..7] = addr; returns
     /// [1..count] data. Chunked to buffer size, aligned to element size.
     pub fn readMem(self: *Session, space: target.MemSpace, addr: u32, out: []u8) Error!void {
+        if (space.space != .global) return self.readMemRaw(space, addr, out);
+        errdefer self.releaseBdmppr() catch {};
+        try self.readMemRaw(space, addr, out);
+        try self.releaseBdmppr();
+    }
+
+    /// Clear HCS12 BDMPPR (BPAE=0) via WRITE_BD - a BDM-register write, not a
+    /// target-memory one. The firmware only clears BDMPPR when its cached copy
+    /// is non-zero, and set_target (every new process) zeroes that cache, so a
+    /// --global access would otherwise leave later local reads of the flash
+    /// windows redirected to the last global page (seen on bench B, 2026-12-06).
+    pub fn releaseBdmppr(self: *Session) Error!void {
+        try self.writeDReg(target.hcs12_dreg_bdmppr, 0);
+    }
+
+    fn readMemRaw(self: *Session, space: target.MemSpace, addr: u32, out: []u8) Error!void {
         const elem: usize = space.size;
         if (out.len % elem != 0) return error.UnalignedLength;
         const rc = self.maxReadChunk();
@@ -301,6 +317,13 @@ pub const Session = struct {
 
     /// f_CMD_*_WRITE_MEM: [2] = size/space, [3] = count, [4..7] = addr, [8..] = data.
     pub fn writeMem(self: *Session, space: target.MemSpace, addr: u32, data: []const u8) Error!void {
+        if (space.space != .global) return self.writeMemRaw(space, addr, data);
+        errdefer self.releaseBdmppr() catch {};
+        try self.writeMemRaw(space, addr, data);
+        try self.releaseBdmppr();
+    }
+
+    fn writeMemRaw(self: *Session, space: target.MemSpace, addr: u32, data: []const u8) Error!void {
         const elem: usize = space.size;
         if (data.len % elem != 0) return error.UnalignedLength;
         const wc = self.maxWriteChunk();
@@ -474,18 +497,30 @@ test "global reads split at 64 KiB page boundaries" {
     var r2: [17]u8 = undefined;
     r2[0] = 0x80;
     for (r2[1..], 0..) |*b, i| b.* = @truncate(16 + i);
-    var mock = Mock.init(std.testing.allocator, &.{ &r1, &r2 });
+    var mock = Mock.init(std.testing.allocator, &.{ &r1, &r2, &.{0} });
     defer mock.deinit();
     var s = mockSession(&mock);
     s.command_buffer_size = 254;
     var out: [32]u8 = undefined;
     const g: target.MemSpace = .{ .size = 1, .space = .global };
     try s.readMem(g, 0x0F_FFF0, &out);
-    try std.testing.expectEqual(@as(usize, 2), mock.sent.items.len);
+    try std.testing.expectEqual(@as(usize, 3), mock.sent.items.len);
     // 0x31 = MS_Global | MS_Byte; first chunk stops at 0x10_0000.
     try std.testing.expectEqualSlices(u8, &.{ 8, 33, 0x31, 16, 0, 0x0F, 0xFF, 0xF0 }, mock.sent.items[0]);
     try std.testing.expectEqualSlices(u8, &.{ 8, 0xA1, 0x31, 16, 0, 0x10, 0x00, 0x00 }, mock.sent.items[1]);
     try std.testing.expectEqual(@as(u8, 31), out[31]);
+    // Then BDMPPR (0xFF08) is cleared with WRITE_DREG (30), toggle back to 0.
+    try std.testing.expectEqualSlices(u8, &.{ 8, 30, 0xFF, 0x08, 0, 0, 0, 0 }, mock.sent.items[2]);
+}
+
+test "plain reads don't touch BDMPPR" {
+    var r: [3]u8 = .{ 0, 0xAA, 0xBB };
+    var mock = Mock.init(std.testing.allocator, &.{&r});
+    defer mock.deinit();
+    var s = mockSession(&mock);
+    var out: [2]u8 = undefined;
+    try s.readMem(.byte, 0xC000, &out);
+    try std.testing.expectEqual(@as(usize, 1), mock.sent.items.len);
 }
 
 test "word access requires aligned length" {

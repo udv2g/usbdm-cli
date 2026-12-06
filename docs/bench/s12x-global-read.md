@@ -30,7 +30,8 @@ Build the branch binary for the bench host, e.g.
    (unless the app is writing D-flash). With EEE enabled, also dump the EEE buffer
    RAM `0x13F000 0x1000 --global`.
 5. **BDMPPR released**: a plain local read right after (`$U read 0xC000 0x10`)
-   matches step 2's local data.
+   matches step 2's local data, and run as its own process (a new process must
+   not inherit a redirected BDMPPR).
 6. **Still undisturbed**: repeat step 1. `TCNT` still advancing, no new reset flags,
    console unchanged throughout.
 
@@ -40,4 +41,31 @@ Pass = every comparison matches and step 6 shows no disturbance. Record the part
 
 ## Results
 
-_Not run yet._
+### Run 1 - 94e02c0, bench B, 2026-12-06 09:26-09:28: FAIL at step 5
+
+Run by the bench-B coordinator (full write-up:
+`~/Claude/ItsElectric/evcc-g2-and-global-read-test-2026-12-06.md`; raw files on bench B
+in `~/bench-b-flash/evcc-ev53-20261206/global-test/`). Pod `--device 0`, BDM firmware
+4.12 (hw 0x8d), SDID 0xC082 (`mc9s12xep100-family`, the EVCC running f977bd2), bench
+B's read-only build (command whitelist, no reset), so dumps were `read --json`.
+
+| Step | Result |
+|---|---|
+| 1 baseline | PASS: TCNT advancing, CRGFLG 0x08 |
+| 2 global 0x7FC000 / 0x7F4000 vs local 0xC000 / 0x4000 | PASS, 0 differ |
+| 3 read across 0x7F0000 | PASS |
+| 4 D-flash 0x100000+0x8000, EEE RAM 0x13F000+0x1000, twice | PASS, identical |
+| extra: P-flash 0x7C0000+0x40000 vs the f977bd2 S19 | PASS, 0 of 71,136 differ |
+| 5 local 0xC000 after the global reads | **FAIL**: 16 x 0x00 |
+| 6 TCNT/CRGFLG | FAIL as measured, but artefacts of step 5 (see below) |
+
+Cause: BDMPPR was left at BPAE | last page, so every later *local* BDM read - even from
+a new process - was redirected to that global page (step 6's "TCNT" and "CRGFLG" were
+the P-flash bytes at 0x7F0044/0x7F0037). The firmware clears BDMPPR only when its
+cached copy is non-zero, and `set_target` at the start of every process zeroes that
+cache. The board was not disturbed: TCNT read via `--global` at 0x000044 kept
+advancing, CRGFLG stayed 0x08, and the app still answered as f977bd2.
+
+Fix (next commit): every `--global` access ends with a WRITE_BD of 0x00 to BDMPPR
+(0xFF08), also on error, and every HCS12 connect clears it (best-effort), which also
+repairs a BDMPPR left set by an older build. Re-run steps 5-6 to confirm.

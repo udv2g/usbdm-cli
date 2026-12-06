@@ -183,6 +183,8 @@ pub const hcs08_dreg_bkpt: u16 = 0;
 /// HCS12 debug regs are BD-space addresses (READ_DREG).
 pub const hcs12_dreg_bdmsts: u16 = 0xFF01;
 pub const hcs12_dreg_ccr: u16 = 0xFF06;
+/// BDMPPR (BPAE bit 7 | page): set by the firmware for MS_Global accesses.
+pub const hcs12_dreg_bdmppr: u16 = 0xFF08;
 
 /// Pin levels for CMD_USBDM_CONTROL_PINS (PinLevelMasks_t).
 /// Each signal is a 2-bit field: 0=no change, 1=3-state, 2=low, 3=high.

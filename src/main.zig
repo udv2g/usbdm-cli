@@ -686,6 +686,10 @@ fn bringUp(bdm: *Bdm, flags: *const Flags) !void {
         else => false,
     };
     try bdm.sess.connectWithRetry(allow_reset_retry);
+    // HCS12: a BDMPPR left set (BPAE) by an earlier --global access - from any
+    // tool or process - redirects local reads of the flash windows to a global
+    // page. Clearing it is a BDM-register write only; best-effort.
+    if (flags.target == .hcs12) bdm.sess.releaseBdmppr() catch {};
 }
 
 fn cmdParts(out: *Io.Writer, st: tty.Style, json: bool) !void {
