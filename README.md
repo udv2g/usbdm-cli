@@ -14,6 +14,7 @@ usbdm halt | go | step
 usbdm regs | reg pc [0x1234]              # read/write core registers
 usbdm read 0x1000 0x100 | write 0x80 aa bb | fill 0x80 0x40 0xff
 usbdm dump 0x8000 0x4000 -o fw.s19        # bin/srec/ihex by --format or suffix
+usbdm read 0x100000 0x100 --global --target hcs12   # S12X 23-bit global address
 usbdm load image.s19                      # write an image into RAM (not flash)
 usbdm pins bkgd=low reset=3state | release
 
@@ -183,6 +184,20 @@ Several programs driving pods on one USB hub? Pick each pod with `--device <n>`,
 that disturbed BDM traffic on another pod. Every routine download is now read back
 before it runs, so a corrupted download fails cleanly ("read back wrong twice") instead
 of executing.
+
+## S12X global addresses (`--global`)
+
+`read`, `dump`, `write`, `fill` and `load` take `--global` on `--target hcs12` for
+S12XE/XS/XF parts: `<addr>` is then a 23-bit global address (0x000000..0x7FFFFF), e.g.
+D-flash at 0x100000 or the fixed P-flash page at 0x7FC000. The firmware loads the BDM's
+own `BDMPPR` with the page (`MS_Global`), so the CPU's PPAGE/EPAGE/RPAGE are never
+touched, and transfers are split at 64 KiB page boundaries. `--part` naming a non-S12X
+part (classic S12, S12G) is refused, since `BDMPPR` there only remaps the 0x8000 window.
+
+Reads don't halt the target: `connect` on HCS12 only syncs (no reset), and BDM memory
+reads steal single bus cycles from a running CPU. Avoid peripheral registers with
+read side effects, and don't read D-flash while the application is erasing or
+programming it. Not yet run on silicon; see `docs/bench/s12x-global-read.md`.
 
 ## GDB remote stub
 
