@@ -197,7 +197,9 @@ part (classic S12, S12G) is refused, since `BDMPPR` there only remaps the 0x8000
 Reads don't halt the target: `connect` on HCS12 only syncs (no reset), and BDM memory
 reads steal single bus cycles from a running CPU. Avoid peripheral registers with
 read side effects, and don't read D-flash while the application is erasing or
-programming it. Not yet run on silicon; see `docs/bench/s12x-global-read.md`.
+programming it. Every `--global` access ends by clearing `BDMPPR`, and every HCS12 connect
+clears it too. Verified on an MC9S12XEP100 running its application: global reads match the
+local windows and the image, and the target was not disturbed (`docs/bench/s12x-global-read.md`).
 
 ## GDB remote stub
 

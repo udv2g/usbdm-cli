@@ -69,3 +69,21 @@ advancing, CRGFLG stayed 0x08, and the app still answered as f977bd2.
 Fix (next commit): every `--global` access ends with a WRITE_BD of 0x00 to BDMPPR
 (0xFF08), also on error, and every HCS12 connect clears it (best-effort), which also
 repairs a BDMPPR left set by an older build. Re-run steps 5-6 to confirm.
+
+### Run 2 - 169c8f6, bench B, 2026-12-06 09:38:42-09:38:56: PASS (8/8)
+
+Same pod, part, and read-only build patch (the BDMPPR clear runs inside `read`/connect,
+so the command whitelist allows it). Witness: the old e9fd3db read-only build, which
+never touches BDMPPR, read alongside, so a correct read from it proves BDMPPR was really
+released on the target. Log on bench B: `~/bench-b-flash/evcc-ev53-20261206/global-test-2/rerun-169c8f6.log`.
+
+| Step | Result |
+|---|---|
+| 0 state left by run 1 | old tool's local 0xC000 read redirected (BPAE still set) - bug confirmed persistent |
+| 1 baseline (new tool; connect cleared BDMPPR) | PASS: TCNT 1173 -> dba9, CRGFLG 0x08 |
+| 2 global 0x7FC000 / 0x7F4000 vs local 0xC000 / 0x4000 | PASS, 0 differ, match the morning's local reads |
+| 5 local 0xC000 right after a global read of 0x7FFFF0 | PASS from both the new tool and the old witness |
+| 6 TCNT advancing | PASS from both tools |
+| 6 reset flags | PASS: CRGFLG 0x08 -> 0x08 (0x88 once: bit 7 RTIF, not a reset flag) |
+
+The app still answered as f977bd2 / EV / 5.3c afterwards, and pod 0's BDMPPR is clear.
