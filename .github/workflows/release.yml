@@ -70,6 +70,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # The rolling release reuses the existing `latest` tag, and
+      # action-gh-release doesn't move an existing tag, so move it here.
+      - uses: actions/checkout@v5
+        if: github.ref == 'refs/heads/main'
+      - name: Move the rolling "latest" tag to this commit
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+
       - uses: actions/download-artifact@v8
         with:
           path: dist

@@ -18,7 +18,7 @@ var global_io: Io = undefined;
 var global_out: ?*Io.Writer = null;
 
 /// Keep in sync with build.zig.zon .version.
-const tool_version = "0.1.0";
+const tool_version = "1.0.0";
 
 const usage_fmt =
     \\{s}usbdm{s} - CLI for FZ0622C (USBDM/OSBDM) programmer-debugger interfaces

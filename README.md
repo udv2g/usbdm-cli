@@ -1,6 +1,43 @@
 # usbdm-cli
 
-A Zig command-line tool for the **FZ0622C** USBDM programmer/debugger.
+A Zig command-line tool for **USBDM** BDM programmer/debuggers (developed on the
+JS16CWJ-based **FZ0622C**): connect, read/write memory and registers, program flash and
+EEPROM, and serve GDB, for HCS08/RS08, HCS12/S12X and ColdFire V1 targets.
+
+This is the maintained continuation of
+[0xJustus/usbdm-cli](https://github.com/0xJustus/usbdm-cli), which has been inactive since
+August 2026. It adds S12G and S12XE/XS/XF flash, S08P flash and EEPROM, HCS08 oscillator
+trim, S12X global-address access and more. Bug reports and pull requests are welcome
+[here](https://github.com/udv2g/usbdm-cli/issues).
+
+## Install
+
+Download a binary from [Releases](https://github.com/udv2g/usbdm-cli/releases): the newest
+`v*` release is the stable one; **Latest (main)** is a rolling pre-release built from every
+push to `main`.
+
+| Platform | File |
+| --- | --- |
+| Linux x86-64 / ARM64 (e.g. Raspberry Pi 64-bit) | `usbdm-x86_64-linux-gnu`, `usbdm-aarch64-linux-gnu` |
+| macOS Apple silicon / Intel | `usbdm-aarch64-macos`, `usbdm-x86_64-macos` |
+| Windows x86-64 / ARM64 | `usbdm-x86_64-windows.exe`, `usbdm-aarch64-windows.exe` |
+
+Each is a single self-contained executable (libusb is linked in). Rename it to `usbdm`,
+put it on your `PATH`, and check with `usbdm list`.
+
+- **Linux:** `chmod +x usbdm`. To use the pod without root, add a udev rule, e.g.
+  `/etc/udev/rules.d/70-usbdm.rules`:
+  ```
+  SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="0567", MODE="0666"
+  SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="06a5", MODE="0666"
+  ```
+  then `sudo udevadm control --reload-rules` and replug the pod.
+- **macOS:** `chmod +x usbdm`. The binary isn't signed, so clear the download quarantine
+  once: `xattr -d com.apple.quarantine usbdm`.
+- **Windows:** the tool talks to the pod through WinUSB. If `usbdm list` doesn't see it,
+  install the USBDM drivers or bind WinUSB to the pod with a tool such as Zadig.
+
+Or build from source (see [Build](#build)).
 
 ## Commands
 
@@ -235,5 +272,14 @@ watchpoints use GDB software breakpoints.
 
 ## License
 
-GPL-2.0-or-later. See [`LICENSE`](LICENSE) and
+usbdm-cli - a CLI for FZ0622C USBDM/OSBDM BDM programmer-debugger interfaces.
+Copyright (C) 2026 Justus Johnson and the usbdm-cli contributors.
+
+This program is free software; you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation; either
+version 2 of the License, or (at your option) any later version. The full GPL-2.0 text
+is in [`LICENSE`](LICENSE).
+
+This licensing follows from the project's derivation of the GPL-licensed USBDM
+firmware/host sources and its static linking of libusb (LGPL-2.1); see
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

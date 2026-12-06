@@ -1,17 +1,3 @@
-usbdm-cli - a CLI for FZ0622C USBDM/OSBDM BDM programmer-debugger interfaces
-Copyright (C) 2026  Justus Johnson
-
-This program is free software; you can redistribute it and/or modify it under
-the terms of the GNU General Public License as published by the Free Software
-Foundation; either version 2 of the License, or (at your option) any later
-version.
-
-This licensing follows from the project's derivation of the GPL-licensed USBDM
-firmware/host sources and its static linking of libusb (LGPL-2.1); see
-THIRD_PARTY_LICENSES.md. The full GPL-2.0 text follows.
-
-----------------------------------------------------------------------
-
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
 
