@@ -268,6 +268,15 @@ pub const Session = struct {
         return (@as(usize, self.command_buffer_size) - 8) & ~@as(usize, 3);
     }
 
+    /// HCS12 global (MS_Global) accesses: the firmware loads BDMPPR with
+    /// addr[23:16] once per command and walks a 16-bit local address, so a
+    /// chunk must not cross a 64 KiB boundary (reference host does the same).
+    fn globalSplit(space: target.MemSpace, at: u32, n: usize) usize {
+        if (space.space != .global) return n;
+        const to_boundary: usize = 0x10000 - (at & 0xFFFF);
+        return @min(n, to_boundary);
+    }
+
     /// f_CMD_*_READ_MEM: [2] = size/space, [3] = count, [4..7] = addr; returns
     /// [1..count] data. Chunked to buffer size, aligned to element size.
     pub fn readMem(self: *Session, space: target.MemSpace, addr: u32, out: []u8) Error!void {
@@ -278,7 +287,7 @@ pub const Session = struct {
 
         var offset: usize = 0;
         while (offset < out.len) {
-            const n = @min(out.len - offset, chunk_max);
+            const n = globalSplit(space, addr +% @as(u32, @intCast(offset)), @min(out.len - offset, chunk_max));
             var p: [6]u8 = undefined;
             p[0] = space.toByte();
             p[1] = @intCast(n);
@@ -302,7 +311,7 @@ pub const Session = struct {
         var p: [6 + max_write_chunk]u8 = undefined;
         var offset: usize = 0;
         while (offset < data.len) {
-            const n = @min(data.len - offset, chunk_max);
+            const n = globalSplit(space, addr +% @as(u32, @intCast(offset)), @min(data.len - offset, chunk_max));
             p[0] = space.toByte();
             p[1] = @intCast(n);
             std.mem.writeInt(u32, p[2..6], addr +% @as(u32, @intCast(offset)), .big);
@@ -456,6 +465,27 @@ test "memory write frame carries header and data" {
         &.{ 10, 32, 1, 2, 0, 0, 0x00, 0xC0, 0xAA, 0xBB },
         mock.sent.items[0],
     );
+}
+
+test "global reads split at 64 KiB page boundaries" {
+    var r1: [17]u8 = undefined; // rc + 16 data (0x7FFFF0..0x7FFFFF)... boundary first
+    r1[0] = 0;
+    for (r1[1..], 0..) |*b, i| b.* = @truncate(i);
+    var r2: [17]u8 = undefined;
+    r2[0] = 0x80;
+    for (r2[1..], 0..) |*b, i| b.* = @truncate(16 + i);
+    var mock = Mock.init(std.testing.allocator, &.{ &r1, &r2 });
+    defer mock.deinit();
+    var s = mockSession(&mock);
+    s.command_buffer_size = 254;
+    var out: [32]u8 = undefined;
+    const g: target.MemSpace = .{ .size = 1, .space = .global };
+    try s.readMem(g, 0x0F_FFF0, &out);
+    try std.testing.expectEqual(@as(usize, 2), mock.sent.items.len);
+    // 0x31 = MS_Global | MS_Byte; first chunk stops at 0x10_0000.
+    try std.testing.expectEqualSlices(u8, &.{ 8, 33, 0x31, 16, 0, 0x0F, 0xFF, 0xF0 }, mock.sent.items[0]);
+    try std.testing.expectEqualSlices(u8, &.{ 8, 0xA1, 0x31, 16, 0, 0x10, 0x00, 0x00 }, mock.sent.items[1]);
+    try std.testing.expectEqual(@as(u8, 31), out[31]);
 }
 
 test "word access requires aligned length" {

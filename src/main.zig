@@ -63,6 +63,9 @@ const usage_fmt =
     \\  --device <n>     Pick the n-th BDM when several are connected (0-based)
     \\  --serial <s>     Pick the BDM whose USB serial number is <s>
     \\  --word, --long   Element size for memory access (default byte)
+    \\  --global         HCS12X: <addr> is a 23-bit global address (e.g. D-flash
+    \\                   0x100000) for read/dump/write/fill/load; uses BDMPPR, so
+    \\                   the CPU's PPAGE/EPAGE/RPAGE are left untouched
     \\  --addr <a>       Load address override for binary files
     \\  --format <f>     dump output format: bin | srec | ihex (default from -o suffix)
     \\  -o <file>        Output file for dump
@@ -201,9 +204,11 @@ fn parseFlags(arena: std.mem.Allocator, args: []const [:0]const u8) !Flags {
         } else if (eq(arg, "-f") or eq(arg, "--force") or eq(arg, "-y") or eq(arg, "--yes")) {
             f.force = true;
         } else if (eq(arg, "--word")) {
-            f.elem = .word;
+            f.elem.size = 2;
         } else if (eq(arg, "--long")) {
-            f.elem = .long;
+            f.elem.size = 4;
+        } else if (eq(arg, "--global")) {
+            f.elem.space = .global;
         } else if (eq(arg, "--normal")) {
             f.reset_mode = .normal;
         } else if (eq(arg, "--special")) {
@@ -500,6 +505,8 @@ fn runDeviceCommand(
         _ = resolveDevice(flags);
     }
 
+    if (flags.elem.space == .global) validateGlobal(cmd, flags);
+
     if (flags.sim) return runSim(arena, cmd, handler.f, flags, out, st, trace);
 
     var bdm = try openBdm(flags, trace);
@@ -521,6 +528,31 @@ fn runDeviceCommand(
             return err;
         },
     };
+}
+
+/// --global (MS_Global): S12X only - the firmware sets BDMPPR = BPAE|addr[22:16]
+/// and the BDM then reaches global addr[22:0]. Classic S12/S12G BDMPPR only
+/// remaps the 0x8000 window, so those parts are refused when --part names them.
+fn validateGlobal(cmd: []const u8, flags: *const Flags) void {
+    const mem_cmds = [_][]const u8{ "read", "dump", "write", "fill", "load" };
+    for (mem_cmds) |c| {
+        if (eq(cmd, c)) break;
+    } else fatalCode(.usage, "--global only applies to read/dump/write/fill/load", .{});
+    if (flags.target != .hcs12) fatalCode(.usage, "--global needs --target hcs12 (S12X global addressing)", .{});
+    if (flags.sim) fatalCode(.usage, "--sim has no S12X global memory model; --global needs real hardware", .{});
+    if (flags.part) |name| {
+        const d = lib_device.lookup(name) orelse fatalCode(.usage, "unknown --part '{s}'", .{name});
+        if (d.family != .hcs12 or d.hcs12_routine != .xmmc_xftmrk)
+            fatalCode(.usage, "--global is for S12X parts (XMMC); '{s}' isn't one", .{name});
+    }
+    if (flags.positionals.len >= 2 and !eq(cmd, "load")) {
+        const addr = parseInt(u32, flags.positionals[1], "address");
+        var len: u32 = 1;
+        if (!eq(cmd, "write") and flags.positionals.len >= 3) len = @max(1, parseInt(u32, flags.positionals[2], "length"));
+        if (eq(cmd, "write")) len = @intCast(flags.positionals.len - 2);
+        if (addr > 0x7F_FFFF or 0x7F_FFFF - addr < len - 1)
+            fatalCode(.usage, "--global range 0x{x}+{d} is outside the S12X 8 MiB global map (0x000000..0x7FFFFF)", .{ addr, len });
+    }
 }
 
 /// --sim: run against the src/sim.zig virtual target (no hardware). Models the
@@ -3289,6 +3321,16 @@ test "parseFlags: positionals, valued flags, and toggles" {
     try std.testing.expectEqual(target.TargetType.hcs12, f.target);
     try std.testing.expect(f.json and f.verbose);
     try std.testing.expectEqualStrings("mc9s12c32", f.part.?);
+}
+
+test "parseFlags: --global composes with --word in either order" {
+    var arena_inst = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_inst.deinit();
+    const a = try parseFlags(arena_inst.allocator(), &.{ "read", "0x100000", "4", "--global", "--word" });
+    const b = try parseFlags(arena_inst.allocator(), &.{ "read", "0x100000", "4", "--word", "--global" });
+    const want: target.MemSpace = .{ .size = 2, .space = .global };
+    try std.testing.expectEqual(want.toByte(), a.elem.toByte());
+    try std.testing.expectEqual(want.toByte(), b.elem.toByte());
 }
 
 test "lookupReg maps names per family (and rejects unknowns)" {
